@@ -1,69 +1,65 @@
 package main
 
 import (
-	"cloudBorg/manager"
-	"cloudBorg/node"
 	"cloudBorg/task"
-	"cloudBorg/worker"
 	"fmt"
+	"os"
 	"time"
 
-	"github.com/golang-collections/collections/queue"
-	"github.com/google/uuid"
+	"github.com/moby/moby/client"
 )
 
+
 func main(){
-	t := task.Task{
-		ID: uuid.New(),
-		Name: "Task-1",
-		State: task.Pending,
-		Image: "Image-1",
-		Memory: 1024,
-		Disk: 1,
+	fmt.Printf("create a test container\n")
+	dockerTask, createResult := createContainer()
+    if createResult.Error != nil{
+    fmt.Printf("%v", createResult.Error)
+    os.Exit(1)
+    }
+    
+    //simulate docker rm -f <container-id/name>
+     time.Sleep(time.Second * 5)
+     fmt.Printf("Stopping container %s\n", createResult.ContainerId)
+     _ = stopContainer(dockerTask,createResult.ContainerId)
+}
+
+func createContainer()(*task.Docker,*task.DockerResult){
+	c := task.Config{
+		Name: "test-container-1",
+		Image: "postgres:13",
+		Env: []string{
+			os.Getenv("DB_USER"),
+			os.Getenv("DB_PASSWORD"),
+			os.Getenv("DB_HOST"),
+			os.Getenv("DB_PORT"),
+			os.Getenv("DB_NAME"),
+		},
 	}
 
-	te := task.TaskEvent{
-		ID: uuid.New(),
-		State: task.Pending,
-		TimeStamp: time.Now(),
-		Task: t,
+	dc , _ := client.New(client.FromEnv)
+	d := task.Docker{
+		Client: dc,
+		Config: c,
 	}
 
-	fmt.Printf("task: %v\n",t)
-	fmt.Printf("task event: %v\n", te)
-
-	w := worker.Worker{
-		Name: "worker-1",
-		Queue: *queue.New(),
-		Db : make(map[uuid.UUID]*task.Task),
+	result := d.Run()
+	if result.Error != nil{
+		fmt.Printf("%v\n", result.Error)
+		return nil, nil
 	}
 
-	fmt.Printf("worker: %v\n", w)
-	w.CollectStat()
-	w.RunTask()
-	w.StartTask()
-	w.StopTask()
+	fmt.Printf("Container %s is running with config %v\n",result.ContainerId,c)
+	return &d,&result
+}
 
-	m := manager.Manager{
-		Pending: *queue.New(),
-		TaskDb: make(map[string][]*task.Task),
-		EventDb: make(map[string][]*task.TaskEvent),
-		Workers: []string{w.Name},
+func stopContainer(d *task.Docker, id string)*task.DockerResult{
+	result := d.Stop(id)
+	if result.Error!=nil{
+		fmt.Printf("%v\n", result.Error)
+		return nil
 	}
 
-	fmt.Printf("manager: %v\n", m)
-	m.SelectWorker()
-	m.UpdateTasks()
-	m.SendWork()
-
-	n := node.Node{
-		Name: "Node-1",
-		Ip: "192.168.1.1",
-		Cores: 4,
-		Memory: 1024,
-		Disk: 25,
-		Role: "worker",
-	}
-
-	fmt.Printf("node: %v\n", n)
+	fmt.Printf("Container %s has been stopped and removed\n", result.ContainerId)
+	return &result
 }
